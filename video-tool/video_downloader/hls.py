@@ -27,6 +27,10 @@ class UnsupportedPlaylist(Exception):
     pass
 
 
+class SegmentTimeout(RuntimeError):
+    pass
+
+
 def failure_reason(error: Exception) -> str:
     if isinstance(error, HTTPError):
         return f"HTTP {error.code}"
@@ -195,7 +199,7 @@ def download(job, directory: Path) -> tuple[Path, float]:
             content, base = receive(url)
             text = content.decode("utf-8-sig")
         except (OSError, HTTPException, UnicodeError) as error:
-            raise UnsupportedPlaylist(f"清单请求需要兼容处理（{type(error).__name__}）") from error
+            raise UnsupportedPlaylist(f"读取 HLS 清单失败（{failure_reason(error)}）") from error
         if "#EXT-X-STREAM-INF:" not in text:
             break
         if "#EXT-X-MEDIA:" in text:
@@ -229,13 +233,20 @@ def download(job, directory: Path) -> tuple[Path, float]:
     state = {"fingerprint": fingerprint, "completed": {}}
     if checkpoint.exists() and not job.cfg.restart:
         try:
-            state = json.loads(checkpoint.read_text(encoding="utf-8"))
+            saved = json.loads(checkpoint.read_text(encoding="utf-8"))
         except (ValueError, OSError) as error:
             raise RuntimeError("分片记录不可读，已保留缓存，请更换输出名或选择重新开始。") from error
-        if not isinstance(state, dict) or not isinstance(state.get("completed"), dict):
+        if not isinstance(saved, dict) or not isinstance(saved.get("completed"), dict):
             raise RuntimeError("分片记录无效，已保留缓存。")
-        if state.get("fingerprint") != fingerprint:
-            raise RuntimeError("源清单已变化，已保留旧缓存，请更换输出名或选择重新开始。")
+        if saved.get("fingerprint") == fingerprint:
+            state = saved
+        else:
+            # A segment can reach disk before its batched checkpoint is saved.
+            if saved["completed"] or any(path.suffix in {".ts", ".downloading"} for path in directory.iterdir()):
+                raise RuntimeError("源清单已变化，已保留旧缓存。请选择重新开始，或换一个保存目录新建任务。")
+            check()
+            (directory / "local.m3u8").unlink(missing_ok=True)
+            job._log("源清单已更新，旧缓存没有视频分片，将按新清单下载")
     if job.cfg.restart and directory.exists():
         shutil.rmtree(directory)
     directory.mkdir(parents=True, exist_ok=True)
@@ -273,9 +284,13 @@ def download(job, directory: Path) -> tuple[Path, float]:
                 except (OSError, ValueError, HTTPException) as error:
                     with job._lock:
                         job._set(retries=job.progress.retries + 1)
+                    reason = failure_reason(error)
                     if attempt + 1 >= job.cfg.max_retries:
-                        raise RuntimeError(f"第 {index + 1} 个分片下载失败，缓存已保留（{failure_reason(error)}）。") from error
-                    job._log(f"第 {index + 1} 个分片重试 {attempt + 1}/{job.cfg.max_retries}：{failure_reason(error)}")
+                        message = f"清单已读取，第 {index + 1} 个分片下载失败（{reason}），缓存已保留。"
+                        if isinstance(getattr(error, "reason", error), TimeoutError):
+                            raise SegmentTimeout(message) from error
+                        raise RuntimeError(message) from error
+                    job._log(f"第 {index + 1} 个分片重试 {attempt + 1}/{job.cfg.max_retries}：{reason}")
                     if job._cancel.wait(min(8, 2 ** attempt)) or stop.is_set():
                         check()
                     check()
@@ -286,7 +301,10 @@ def download(job, directory: Path) -> tuple[Path, float]:
     for segment in segments:
         if segment.key and segment.key not in keys:
             check()
-            key, _ = receive(segment.key, limit=16)
+            try:
+                key, _ = receive(segment.key, limit=16)
+            except (OSError, HTTPException) as error:
+                raise RuntimeError(f"清单已读取，密钥请求失败（{failure_reason(error)}）。") from error
             if len(key) != 16:
                 raise RuntimeError("AES-128 密钥长度错误，已保留分片。")
             name = f"key_{len(keys):04d}.key"
@@ -315,6 +333,9 @@ def download(job, directory: Path) -> tuple[Path, float]:
                 pending = 0
                 last_saved = now
             job._set(out_time=covered, percent=min(99, covered / total * 100), part=len(completed), message=f"HLS 分片下载：{len(completed)}/{len(segments)}")
+    except SegmentTimeout:
+        job._set(hls_segment_timeout=True)
+        raise
     finally:
         stop.set()
         for future in futures:

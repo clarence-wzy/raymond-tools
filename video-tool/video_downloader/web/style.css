@@ -374,6 +374,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .retry-editor { display: grid; gap: 9px; padding: 12px; margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; background: #f7f9f7; }
 .retry-editor label, .retry-editor .hint { margin: 0; overflow-wrap: anywhere; }
 .retry-editor input, .retry-editor textarea { margin-top: 4px; }
+.retry-proxy .field { margin-bottom: 0; }
+.retry-proxy label { margin-bottom: 6px; }
 .editor-actions { display: flex; gap: 8px; }
 
 .badge {

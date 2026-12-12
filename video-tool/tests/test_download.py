@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import io
 import json
 import shutil
 import subprocess
@@ -12,6 +13,7 @@ import unittest
 from collections import Counter
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.error import URLError
 from unittest.mock import patch
 
 from video_downloader import hls
@@ -196,6 +198,20 @@ class QueueTest(unittest.TestCase):
 
 
 class PlaylistTest(unittest.TestCase):
+    def hls_opener(self, segment=b"synthetic video fragment"):
+        playlist = b"#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\nfirst.ts?signature=new\n#EXT-X-ENDLIST\n"
+
+        def open_request(request, timeout):
+            if ".m3u8" not in request.full_url and isinstance(segment, Exception):
+                raise segment
+            payload = playlist if ".m3u8" in request.full_url else segment
+            response = io.BytesIO(payload)
+            response.geturl = request.get_full_url
+            response.headers = {"Content-Length": str(len(payload))}
+            return response
+
+        return patch.object(hls, "build_opener", **{"return_value.open.side_effect": open_request})
+
     def test_aes_implicit_iv_and_discontinuity(self):
         text = '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:7\n#EXT-X-KEY:METHOD=AES-128,URI="key.bin"\n#EXTINF:2,\na.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:2,\nb.ts\n#EXT-X-ENDLIST'
         segments = hls.parse(text, "https://example.com/f/index.m3u8")
@@ -208,6 +224,44 @@ class PlaylistTest(unittest.TestCase):
         for text in ("#EXTM3U\n#EXTINF:2,\na.ts", "#EXTM3U\n#EXT-X-MAP:URI=init.mp4\n#EXTINF:2,\na.ts\n#EXT-X-ENDLIST"):
             with self.subTest(text=text), self.assertRaises(hls.UnsupportedPlaylist):
                 hls.parse(text, "https://example.com/")
+
+    def test_changed_playlist_replaces_empty_checkpoint(self):
+        with tempfile.TemporaryDirectory() as directory, self.hls_opener():
+            cache = Path(directory)
+            checkpoint = cache / "hls-state.json"
+            checkpoint.write_text(json.dumps({"fingerprint": "old", "completed": {}}))
+            (cache / "local.m3u8").write_text("stale playlist")
+            (cache / "key_0000.key").touch()
+            playlist, duration = hls.download(make_job(cache / "video.mp4", proxy="direct"), cache)
+            state = json.loads(checkpoint.read_text())
+            self.assertNotEqual(state["fingerprint"], "old")
+            self.assertEqual(state["completed"], {"0": len(b"synthetic video fragment")})
+            self.assertIn("segment_000000.ts", playlist.read_text())
+            self.assertEqual(duration, 2)
+
+    def test_changed_playlist_preserves_media_and_existing_records(self):
+        for filename in (None, "segment_000000.ts", "segment_000000.downloading", "part_000.ts"):
+            with self.subTest(filename=filename), tempfile.TemporaryDirectory() as directory, self.hls_opener() as opener:
+                cache = Path(directory)
+                checkpoint = cache / "hls-state.json"
+                saved = {"fingerprint": "old", "completed": {} if filename else {"0": 8}}
+                checkpoint.write_text(json.dumps(saved))
+                if filename:
+                    (cache / filename).write_bytes(b"existing")
+                with self.assertRaisesRegex(RuntimeError, "源清单已变化"):
+                    hls.download(make_job(cache / "video.mp4", proxy="direct"), cache)
+                self.assertEqual(json.loads(checkpoint.read_text()), saved)
+                opener.return_value.open.assert_called_once()
+                if filename:
+                    self.assertEqual((cache / filename).read_bytes(), b"existing")
+
+    def test_fragment_timeout_identifies_download_stage(self):
+        with tempfile.TemporaryDirectory() as directory, self.hls_opener(URLError(TimeoutError())):
+            job = make_job(Path(directory) / "video.mp4", proxy="direct", max_retries=1)
+            job._run_guarded()
+            self.assertTrue(job.snapshot()["hls_segment_timeout"])
+            self.assertEqual(job.progress.status, "failed")
+            self.assertIn("清单已读取，第 1 个分片下载失败（网络请求超时）", job.progress.message)
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg/ffprobe required")

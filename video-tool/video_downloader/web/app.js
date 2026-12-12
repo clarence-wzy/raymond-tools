@@ -18,7 +18,6 @@ let polling = false;
 let pollTimer = null;
 const noticeTimers = new Map();
 let systemProxy = {};
-let proxyTesting = false;
 let toolsAvailable = null;
 let allowLocalInput = false;
 let taskFilter = "all";
@@ -121,11 +120,18 @@ function proxyMode() {
   return $("proxy-mode").value;
 }
 
-function proxyValue() {
-  const mode = proxyMode();
-  if (mode === "custom") return $("proxy-url").value.trim();
-  if (mode === "direct") return "direct";
-  return "";
+function proxyValue(mode = proxyMode(), address = $("proxy-url").value) {
+  if (mode === "custom") return address.trim();
+  return mode === "direct" ? "direct" : "";
+}
+
+function proxyOrigin(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" ? url.origin : "";
+  } catch (_) {
+    return "";
+  }
 }
 
 function saveProxyPrefs() {
@@ -137,91 +143,107 @@ function saveProxyPrefs() {
   }
 }
 
-function updateProxyUI() {
-  const mode = proxyMode();
-  const custom = mode === "custom";
-  const url = $("proxy-url").value.trim();
-  $("proxy-url").hidden = !custom;
-  $("custom-proxy").hidden = !custom;
-  $("test-proxy").disabled = proxyTesting || !custom || !url;
-
-  let text = "";
-  if (mode === "inherit") {
-    text = systemProxy.env_http
-      ? `跟随环境：ffmpeg 将使用 http_proxy=${systemProxy.env_http}`
-      : "跟随环境：未检测到 http_proxy；ffmpeg 不会自动使用系统代理";
-  } else if (mode === "direct") {
-    text = "直连：清除代理环境变量；Clash TUN 模式仍可能接管流量";
-  } else {
-    text = url
-      ? `指定代理：${url}（ffmpeg 与 ffprobe 都使用）`
-      : "指定代理：请填写 http://host:port";
+function mountProxyControls(host, prefix = "", onChange = null) {
+  const panel = $("proxy-controls-template").content.firstElementChild.cloneNode(true);
+  const fields = new Map();
+  for (const element of panel.querySelectorAll("[id]")) {
+    fields.set(element.id, element);
+    element.id = prefix + element.id;
   }
-  const summary = $("proxy-summary");
-  summary.textContent = text;
-  summary.classList.toggle("warn", custom && !url);
+  for (const label of panel.querySelectorAll("label[for]")) label.htmlFor = prefix + label.htmlFor;
+  const mode = fields.get("proxy-mode");
+  const input = fields.get("proxy-url");
+  const customPanel = fields.get("custom-proxy");
+  const useSystem = fields.get("use-system-proxy");
+  const label = fields.get("system-proxy");
+  const summary = fields.get("proxy-summary");
+  const test = fields.get("test-proxy");
+  const feedback = fields.get("proxy-feedback");
+  input.setAttribute("aria-describedby", feedback.id);
+  let testing = false;
+
+  function update() {
+    const custom = mode.value === "custom";
+    const address = input.value.trim();
+    customPanel.hidden = !custom;
+    test.disabled = testing || !custom || !address;
+    if (custom) {
+      summary.textContent = address ? "使用指定的 HTTP 代理" : "请填写 http://host:port";
+    } else if (mode.value === "direct") {
+      summary.textContent = "忽略代理环境变量，系统级 TUN 仍可能接管流量";
+    } else {
+      summary.textContent = systemProxy.env_http
+        ? "使用下载服务的 http_proxy 环境变量"
+        : "未检测到 http_proxy，不会自动使用系统代理";
+    }
+    summary.classList.toggle("warn", custom && !address);
+
+    const system = systemProxy.system || {};
+    const systemOrigin = proxyOrigin(system.http);
+    useSystem.hidden = !systemOrigin;
+    label.textContent = systemOrigin ? "系统代理 · " + systemOrigin
+      : system.pac ? "检测到系统 PAC 配置"
+      : systemProxy.env_http ? "检测到环境变量 http_proxy"
+      : "未检测到系统代理或 http_proxy 环境变量";
+  }
+
+  function changed(focus = false) {
+    feedback.hidden = true;
+    update();
+    onChange?.();
+    if (focus && mode.value === "custom") input.focus();
+  }
+
+  function useAddress(address) {
+    mode.value = "custom";
+    input.value = address;
+    changed(true);
+  }
+
+  mode.addEventListener("change", () => changed(true));
+  input.addEventListener("input", () => changed());
+  for (const chip of panel.querySelectorAll(".chip")) {
+    chip.addEventListener("click", () => useAddress("http://127.0.0.1:" + chip.dataset.port));
+  }
+  useSystem.addEventListener("click", () => {
+    const address = systemProxy.system?.http;
+    if (proxyOrigin(address)) useAddress(address);
+  });
+  test.addEventListener("click", async () => {
+    const proxy = input.value.trim();
+    if (testing || !proxy || mode.value !== "custom") return;
+    testing = true;
+    feedback.hidden = false;
+    feedback.classList.remove("warn");
+    feedback.textContent = "正在检查代理端口…";
+    test.textContent = "测试中…";
+    update();
+    try {
+      const data = await api("/api/video_downloader/test_proxy", { proxy });
+      if (mode.value === "custom" && input.value.trim() === proxy) {
+        feedback.textContent = "连接成功 · " + data.ms + " ms（仅检查端口连通性）";
+      }
+    } catch (error) {
+      if (mode.value === "custom" && input.value.trim() === proxy) {
+        feedback.textContent = error.message;
+        feedback.classList.add("warn");
+      }
+    } finally {
+      testing = false;
+      test.textContent = "测试连接";
+      update();
+    }
+  });
+
+  update();
+  host.append(panel);
+  return { mode, input, update };
 }
 
 function renderSystemProxy(data) {
-  systemProxy = (data && data.system_proxy) || {};
-  const system = systemProxy.system || {};
-  const env = systemProxy.env_http || "";
-  const label = $("system-proxy");
-  const useButton = $("use-system-proxy");
-
-  if (system.http) {
-    label.textContent = `系统代理：${system.http}（ffmpeg 默认不使用）`;
-    useButton.hidden = false;
-    useButton.dataset.proxy = system.http;
-  } else if (system.pac) {
-    label.textContent = `系统代理：PAC ${system.pac}`;
-    useButton.hidden = true;
-  } else if (env) {
-    label.textContent = `环境变量 http_proxy：${env}`;
-    useButton.hidden = true;
-  } else {
-    label.textContent = "未检测到系统代理或 http_proxy 环境变量";
-    useButton.hidden = true;
-  }
-  updateProxyUI();
-}
-
-function syncProxyInput(focus = false) {
-  const custom = proxyMode() === "custom";
-  $("proxy-url").hidden = !custom;
-  if (custom && focus) $("proxy-url").focus();
-  updateProxyUI();
-}
-
-async function testProxy() {
-  const proxy = $("proxy-url").value.trim();
-  if (!proxy) {
-    showNotice("请先填写代理地址，例如 http://127.0.0.1:7890", true);
-    return;
-  }
-  const button = $("test-proxy");
-  const feedback = $("proxy-feedback");
-  feedback.hidden = false;
-  feedback.classList.remove("warn");
-  feedback.textContent = "正在检查代理端口…";
-  proxyTesting = true;
-  button.disabled = true;
-  button.textContent = "测试中…";
-  try {
-    const data = await api("/api/video_downloader/test_proxy", { proxy });
-    if ($("proxy-url").value.trim() === proxy) {
-      feedback.textContent = `连接成功 · ${data.ms} ms（仅检查端口连通性）`;
-    }
-  } catch (err) {
-    if ($("proxy-url").value.trim() === proxy) {
-      feedback.textContent = err.message;
-      feedback.classList.add("warn");
-    }
-  } finally {
-    proxyTesting = false;
-    button.textContent = "测试连接";
-    updateProxyUI();
-  }
+  systemProxy = data?.system_proxy || {};
+  mainProxyControls.update();
+  for (const refs of cards.values()) refs.proxyControls?.update();
 }
 
 function urlIssue(url) {
@@ -448,12 +470,13 @@ function createCard(job) {
   actions.className = "task-actions";
   const retryBtn = makeButton("重试", "primary small");
   const editBtn = makeButton("编辑后重试", "ghost small");
+  const proxyRetryBtn = makeButton("使用系统代理重试", "ghost small");
   const cancelBtn = makeButton("取消", "ghost small");
   const openBtn = makeButton("打开目录", "ghost small");
   const removeBtn = makeButton("移除", "ghost small");
   const logBtn = makeButton("日志", "link");
   const restartBtn = makeButton("重新开始", "link task-restart");
-  actions.append(retryBtn, editBtn, cancelBtn, openBtn, removeBtn, logBtn, restartBtn);
+  actions.append(retryBtn, editBtn, proxyRetryBtn, cancelBtn, openBtn, removeBtn, logBtn, restartBtn);
   top.append(title);
 
   const bar = document.createElement("div");
@@ -483,12 +506,16 @@ function createCard(job) {
   cancelBtn.addEventListener("click", () => cancelJob(job.id));
   retryBtn.addEventListener("click", () => retryJob(job.id));
   editBtn.addEventListener("click", () => prepareRetry(job.id));
+  proxyRetryBtn.addEventListener("click", () => {
+    const proxy = systemProxy.system?.http;
+    if (proxyOrigin(proxy)) retryJob(job.id, { changes: { proxy } });
+  });
   restartBtn.addEventListener("click", () => restartJob(job.id));
   openBtn.addEventListener("click", () => openTaskFolder(job));
   removeBtn.addEventListener("click", () => removeJob(job.id));
   logBtn.addEventListener("click", () => toggleLogs(job.id));
 
-  const refs = { root, nameText, badge, sub, sourceRow, sourceSummary, fullSource, copyUrlBtn, bar, fill, meta, message, feedback, editor, log, retryBtn, editBtn, restartBtn, cancelBtn, openBtn, removeBtn, logBtn };
+  const refs = { root, nameText, badge, sub, sourceRow, sourceSummary, fullSource, copyUrlBtn, bar, fill, meta, message, feedback, editor, log, retryBtn, editBtn, proxyRetryBtn, restartBtn, cancelBtn, openBtn, removeBtn, logBtn };
   cards.set(job.id, refs);
   return refs;
 }
@@ -557,6 +584,9 @@ function updateCard(job) {
   if (refs.meta.textContent !== meta) refs.meta.textContent = meta;
 
   refs.message.textContent = job.status === "queued" && job.queue_position ? `排队第 ${job.queue_position} 位，可随时取消` : job.message || "";
+  if (job.hls_segment_timeout && job.proxy === "direct") {
+    refs.message.textContent = "直连 · " + refs.message.textContent;
+  }
   refs.message.classList.toggle("failed", ["failed", "incomplete"].includes(job.status));
 
   refs.cancelBtn.hidden = !job.running;
@@ -565,6 +595,10 @@ function updateCard(job) {
   refs.retryBtn.textContent = retrying.has(job.id) ? "提交中…" : job.status === "cancelled" ? "继续下载" : "重试";
   refs.editBtn.hidden = refs.retryBtn.hidden;
   refs.editBtn.disabled = retrying.has(job.id);
+  const systemOrigin = proxyOrigin(systemProxy.system?.http);
+  refs.proxyRetryBtn.hidden = job.running || job.status !== "failed" || !job.hls_segment_timeout
+    || !systemOrigin || systemOrigin === proxyOrigin(job.proxy);
+  refs.proxyRetryBtn.disabled = retrying.has(job.id);
   refs.restartBtn.hidden = !!job.running;
   refs.restartBtn.disabled = retrying.has(job.id);
   refs.removeBtn.hidden = !!job.running;
@@ -830,6 +864,7 @@ async function retryJob(id, options = {}) {
     const data = await api("/api/video_downloader/retry", { id, settings: downloadSettings(), ...options });
     if (refs) {
       refs.editor.replaceChildren();
+      refs.proxyControls = null;
       refs.logsComplete = false;
     }
     if (data.job) {
@@ -864,13 +899,17 @@ async function prepareRetry(id) {
     const form = $("retry-template").content.firstElementChild.cloneNode(true);
     const urlField = form.elements.namedItem("url");
     const headersField = form.elements.namedItem("headers");
-    const proxyField = form.elements.namedItem("proxy");
+    const controls = mountProxyControls(form.querySelector(".retry-proxy"), job.id + "-");
+    refs.proxyControls = controls;
     form.querySelector(".retry-target").textContent = "保存位置 · " + details.output;
     urlField.value = details.url;
     headersField.value = details.headers;
-    proxyField.value = details.proxy;
+    controls.mode.value = !details.proxy ? "inherit" : details.proxy === "direct" ? "direct" : "custom";
+    controls.input.value = controls.mode.value === "custom" ? details.proxy : "";
+    controls.update();
     form.querySelector(".close-editor").addEventListener("click", () => {
       refs.editor.replaceChildren();
+      refs.proxyControls = null;
       taskFeedback(id, "");
       refs.editBtn.focus();
     });
@@ -883,9 +922,15 @@ async function prepareRetry(id) {
         urlField.focus();
         return;
       }
+      const proxy = proxyValue(controls.mode.value, controls.input.value);
+      if (controls.mode.value === "custom" && !proxy) {
+        taskFeedback(id, "请填写 HTTP 代理地址", true);
+        controls.input.focus();
+        return;
+      }
       const submit = form.querySelector('[type="submit"]');
       submit.disabled = true;
-      await retryJob(id, { changes: { url, headers: headersField.value, proxy: proxyField.value.trim() } });
+      await retryJob(id, { changes: { url, headers: headersField.value, proxy } });
       submit.disabled = false;
     });
     refs.editor.append(form);
@@ -1025,7 +1070,6 @@ $("open-dir").addEventListener("click", () => {
   );
 });
 $("detect").addEventListener("click", detectFfmpeg);
-$("test-proxy").addEventListener("click", testProxy);
 $("url").addEventListener("input", () => {
   hideNotice();
   $("batch-outcome").open = false;
@@ -1067,35 +1111,7 @@ async function detectFfmpeg() {
   }
 }
 
-$("proxy-mode").addEventListener("change", () => {
-  $("proxy-feedback").hidden = true;
-  saveProxyPrefs();
-  syncProxyInput(true);
-});
-$("proxy-url").addEventListener("input", () => {
-  $("proxy-feedback").hidden = true;
-  saveProxyPrefs();
-  updateProxyUI();
-});
-document.querySelectorAll(".chip").forEach((chip) => {
-  chip.addEventListener("click", () => {
-    $("proxy-feedback").hidden = true;
-    $("proxy-mode").value = "custom";
-    $("proxy-url").value = `http://127.0.0.1:${chip.dataset.port}`;
-    saveProxyPrefs();
-    syncProxyInput(true);
-  });
-});
-$("use-system-proxy").addEventListener("click", () => {
-  $("proxy-feedback").hidden = true;
-  const proxy = $("use-system-proxy").dataset.proxy;
-  if (!proxy) return;
-  $("proxy-mode").value = "custom";
-  $("proxy-url").value = proxy;
-  saveProxyPrefs();
-  syncProxyInput(true);
-});
-
+const mainProxyControls = mountProxyControls($("proxy-settings"), "", saveProxyPrefs);
 try {
   const savedMode = localStorage.getItem("vt.proxyMode");
   const savedUrl = localStorage.getItem("vt.proxyUrl");
@@ -1105,7 +1121,7 @@ try {
   /* localStorage may be unavailable */
 }
 
-syncProxyInput();
+mainProxyControls.update();
 syncUrlState();
 document.addEventListener("visibilitychange", refresh);
 refresh();

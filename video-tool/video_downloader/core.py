@@ -130,6 +130,7 @@ class Progress:
     updated: float = 0.0
     bytes_per_second: float = 0.0
     retries: int = 0
+    hls_segment_timeout: bool = False
 
 
 class DownloadJob:
