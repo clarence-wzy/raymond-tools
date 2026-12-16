@@ -1,0 +1,10 @@
+# 使用文档专用地址，无法直接连接。请复制到 local/node.yaml 并替换为自有节点参数。
+proxies:
+  - name: Demo
+    type: vless
+    server: 192.0.2.15
+    port: 443
+    uuid: "00000000-0000-0000-0000-000000000000"
+    network: tcp
+    tls: true
+    servername: example.com

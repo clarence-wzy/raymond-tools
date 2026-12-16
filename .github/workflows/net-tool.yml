@@ -1,0 +1,50 @@
+name: Net Tool Tests
+
+on:
+  push:
+    paths:
+      - 'net-tool/**'
+      - '.github/workflows/net-tool.yml'
+  pull_request:
+    paths:
+      - 'net-tool/**'
+      - '.github/workflows/net-tool.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: net-tool
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+        python: ['3.10', '3.13']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -q
+      - run: python -m compileall -q app.py clash_health tests
+      - run: node --check clash_health/web/app.js
+      - run: node tests/test_web_contract.js
+      - run: node tests/test_web_behavior.js
+      - if: runner.os != 'Windows'
+        run: |
+          sh -n start-web.sh
+          bash -n start-web.command

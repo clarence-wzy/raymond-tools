@@ -1,0 +1,2 @@
+# Safe parsing of uploaded node configurations.
+PyYAML>=6.0.2,<7

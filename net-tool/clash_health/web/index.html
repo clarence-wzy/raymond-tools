@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Net Tool · 节点诊断</title>
+  <link rel="stylesheet" href="/clash_health/style.css">
+  <script src="/clash_health/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/" aria-label="Net Tool 首页"><span class="brand-mark"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 13h5l3-9 4 16 3-10 2 3h3"/></svg></span>Net Tool <span class="version">v0.3.0</span></a>
+    <div class="utilities"><span class="local"><i></i>本机运行</span><a href="/monitor/" target="_blank" rel="noopener"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 1 7M3 5v5h5M12 7v5l3 2"/></svg>监控历史</a></div>
+  </header>
+  <main>
+    <div class="intro"><div><h1>节点诊断</h1><p>导入 Clash / Mihomo 配置，检查连接质量与传输表现。</p></div>
+      <button type="button" id="monitor-link" hidden><i></i><span id="monitor-badge"></span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+    </div>
+    <div id="notice" class="notice" role="alert" hidden><span id="notice-text"></span><button id="retry" type="button" hidden>重新连接</button></div>
+    <div class="workspace">
+      <fieldset id="connection" class="card" aria-labelledby="source-heading">
+        <div class="section-heading"><h2 id="source-heading"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16v6H4zM4 15h16v6H4zM7 6h1m-1 12h1M12 9v6"/></svg>连接配置</h2><button type="button" id="clear" class="text-button" hidden>清空</button></div>
+        <div id="import-box">
+          <label class="file-picker" id="dropzone"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3M12 15V4m-5 5 5-5 5 5"/></svg><strong>选择或拖入 YAML 文件</strong><small>.yaml / .yml · 最大 256 KB</small><input id="yaml-file" type="file" accept=".yaml,.yml,text/yaml,application/yaml"></label>
+          <button type="button" class="paste" id="paste" aria-expanded="false" aria-controls="editor"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l5 5v13H5V3zM14 4v5h5M9 13h6m-6 4h4"/></svg>粘贴配置文本</button>
+        </div>
+        <div id="editor" hidden>
+          <label for="yaml">YAML 配置</label>
+          <textarea id="yaml" rows="6" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="粘贴包含 proxies 的 YAML 配置"></textarea>
+          <div class="source-actions"><button id="back" type="button">收起</button><button id="inspect" type="button" class="primary">读取节点</button></div>
+        </div>
+        <div id="source-hint" role="status" hidden></div>
+        <div id="node-section">
+          <label for="node">测试节点</label>
+          <div class="select-field">
+            <select id="node" aria-describedby="node-info" disabled><option value="">请先导入配置</option></select>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </div>
+          <p id="node-info" hidden></p>
+        </div>
+        <label for="expected-ip">预期出口 IP</label>
+        <input id="expected-ip" form="test-form" required autocomplete="off" spellcheck="false" placeholder="输入节点的公网出口 IP">
+        <p class="field-note">出口不匹配时自动停止测试。</p>
+        <div class="privacy"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5z M8 12l3 3 5-6"/></svg><span>配置仅在本机处理。独立测试，不更改系统代理。</span></div>
+      </fieldset>
+      <div class="card workbench">
+        <nav aria-label="选择测试方式"><button type="button" id="tab-test" aria-controls="panel-test" aria-pressed="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 13h5l3-9 4 16 3-10 2 3h3"/></svg>稳定性测试<i hidden id="test-dot"></i></button><button type="button" id="tab-sources" aria-controls="panel-sources" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19a10 10 0 1 1 16 0M12 15l5-6M8 9l-1-1M5 14H4M12 6V5M20 14h-1"/></svg>多源测速<i hidden id="sources-dot"></i></button><button type="button" id="tab-monitor" aria-controls="panel-monitor" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16h18M6 15l4-5 4 2 6-7"/></svg>长期监控<i hidden id="monitor-dot"></i></button></nav>
+        <section id="panel-test" aria-labelledby="tab-test">
+          <form id="test-form" autocomplete="off">
+            <fieldset id="test-settings">
+              <div class="field-title">测试档位 <span id="custom" hidden>已自定义</span></div>
+              <div hidden><select id="profile"><option value="quick">快速 · 10 分钟</option><option value="standard" selected>标准 · 30 分钟</option><option value="long">长时 · 120 分钟</option></select></div>
+              <div class="presets"><button type="button" id="preset-quick" aria-pressed="false"><span>快速</span><strong>10 <small>分钟</small></strong><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg></button><button type="button" id="preset-standard" aria-pressed="true"><span>标准</span><strong>30 <small>分钟</small></strong><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg></button><button type="button" id="preset-long" aria-pressed="false"><span>长时</span><strong>120 <small>分钟</small></strong><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg></button></div>
+              <div class="parameters">
+            <label>持续时长 <span class="unit">分钟</span><input id="duration" type="number" min="1" max="1440" step="1" value="30" required></label>
+            <label>每轮间隔 <span class="unit">秒</span><input id="interval" type="number" min="1" max="300" step="1" value="10" required></label>
+            <label>请求超时 <span class="unit">秒</span><input id="timeout" type="number" min="1" max="60" step="1" value="10" required></label>
+          </div>
+
+              <details id="targets">
+                <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3Q4 12 12 21Q20 12 12 3"/></svg>测试地址与内容校验 <small id="target-count"></small><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+          <label class="targets-label">测试地址 <small>每行一个 HTTPS URL，最多 10 个</small><textarea id="urls" rows="4" spellcheck="false" required>https://www.gstatic.com/generate_204
+https://www.cloudflare.com/cdn-cgi/trace
+https://www.apple.com/library/test/success.html
+https://detectportal.firefox.com/success.txt</textarea></label>
+          <p class="field-note">每轮并行请求所有地址，间隔按轮次开始时间计算；轮次不重叠，来不及执行的轮次会记录为漏调度。在途请求按原超时完成。</p>
+          <label class="targets-label">响应内容校验（高级 JSON） <small>默认启用；每个 URL 的值可填写文本或 null 禁用</small><textarea id="expected-texts" rows="3" spellcheck="false" placeholder="由本机服务提供默认规则"></textarea></label>
+          <p class="field-note">规则来自 /api/defaults.expected_texts；修改后提交的 JSON 会覆盖默认规则。留空则使用默认规则。</p>
+
+              </details>
+              <details id="advanced">
+                <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4v4h4V4zM13 10v4h4v-4zM7 16v4h4v-4z"/></svg>专项诊断与高级设置 <small id="diagnostic-count">未开启</small><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+            <div class="diagnostics"><p class="field-note">专项在基础计时前运行，UDP 另有周期复查。默认关闭；未测项目会显示“未测试”。不代表系统泄漏检测。</p>
+              <div class="diagnostic-options"><label><input id="diagnostic-udp" type="checkbox"> UDP 多次查询</label><label><input id="diagnostic-websocket" type="checkbox"> WebSocket 持续心跳</label><label><input id="diagnostic-throughput" type="checkbox"> 多次下载</label><label><input id="diagnostic-upload" type="checkbox"> 多次上传</label><label><input id="diagnostic-stream" type="checkbox"> 持续响应</label><label><input id="diagnostic-ipv6" type="checkbox"> IPv6 代理出口</label><label><input id="diagnostic-load" type="checkbox"> 并发访问</label>
+                <label><input id="diagnostic-tcp" type="checkbox"> 节点 TCP 建连</label>
+                <label><input id="diagnostic-reuse" type="checkbox"> 新建与复用连接</label>
+                <label><input id="diagnostic-loaded" type="checkbox"> 下载负载延迟</label>
+              </div>
+              <p class="field-note">TCP 仅向所选节点端口建连 15 次，适用于 TCP 节点。负载延迟会额外执行一组下载，沿用下方次数、大小与时间限制。<span id="traffic-estimate"></span></p>
+            </div>
+            <div class="advanced-grid">
+              <label>上传 / 下载重复次数<input id="diagnostic-repeats" type="number" min="2" max="5" value="3" required></label>
+              <label>每次下载流量上限（MiB）<input id="download-mib" type="number" min="1" max="128" value="32" required></label>
+              <label>每次下载读取时长上限（秒）<input id="sample-seconds" type="number" min="3" max="30" value="10" required></label>
+              <label>每次上传流量（MiB）<input id="upload-mib" type="number" min="1" max="32" value="4" required></label>
+              <label>持续连接秒数（流式最多 10 秒）<input id="connection-seconds" type="number" min="5" max="120" value="30" required></label>
+              <label>初始 UDP 查询次数<input id="udp-samples" type="number" min="3" max="30" value="10" required></label>
+              <label>UDP 复查间隔（秒）<input id="udp-interval" type="number" min="30" max="3600" value="60" required></label>
+              <label>并发访问连接数<input id="load-concurrency" type="number" min="2" max="8" value="4" required></label>
+            </div>
+            <p class="field-note">每组下载默认至多 96 MiB，两组合计 192 MiB，上传默认至多 12 MiB；只对勾选项目消耗流量，协议开销另计。Mbps ÷ 8 约等于 MB/s。高速链路可能提前达到流量上限，短样本不代表持续带宽。</p>
+            <div class="advanced-grid"><label>Mihomo 可执行文件<input id="mihomo-path" aria-describedby="mihomo-hint" spellcheck="false" placeholder="留空，自动查找本机 Mihomo"></label><label>出口检查地址<input id="exit-url" type="url" required value="https://www.cloudflare.com/cdn-cgi/trace"></label><label>出口复核间隔 <span class="unit">秒</span><input id="exit-interval" type="number" min="60" max="3600" step="1" value="300" required></label></div>
+            <p class="field-note" id="mihomo-hint">使用独立进程，不修改当前 Clash 设置。</p>
+
+              </details>
+            </fieldset>
+            <div class="actions">
+              <span id="test-estimate"></span>
+              <button id="cancel" type="button" hidden>停止测试</button>
+              <button id="run" type="submit" class="primary"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>开始测试</button>
+            </div>
+          </form>
+        </section>
+        <section id="panel-sources" class="monitor-panel" aria-labelledby="tab-sources" hidden>
+          <h2>多源下载对照</h2>
+          <div class="sources-grid"><span>Vultr<small>东京</small></span><span>OVHcloud<small>新加坡</small></span><span>Cloudflare<small>自动选路</small></span></div>
+      <p>每源最多 2 MiB 或 3 秒，自动避开本工作区长期监控的采样时间。</p>
+      <div class="monitor-row">
+        <label><input type="checkbox" id="sources-reverse"> 再按相反顺序测一轮</label>
+        <button type="button" id="sources-start" class="primary">开始对照</button>
+        <button type="button" id="sources-stop" hidden>停止对照</button>
+      </div>
+      <p id="sources-status" role="status"></p>
+
+          <p id="source-budget">单轮最多 6 MiB 正文，延迟异常时自动停止。</p>
+        </section>
+        <section id="panel-monitor" class="monitor-panel" aria-labelledby="tab-monitor" hidden>
+          <h2>持续记录网络变化</h2>
+      <p id="monitor-status" role="status">正在读取本机任务…</p>
+      <div class="monitor-row">
+        <a id="monitor-report" hidden target="_blank" rel="noopener">查看实时趋势 ↗</a>
+        <button id="monitor-stop" type="button" hidden>停止长期监控</button>
+      </div>
+      <div id="monitor-setup">
+        <p>每 5 分钟检查固定的四个 HTTPS 目标及 TCP、UDP，每小时测 WebSocket，每两小时最多下载 2 MiB。监控期间请保持电脑唤醒和本机服务运行。</p>
+        <div class="monitor-row">
+          <label>时长（小时）<input id="monitor-hours" required type="number" value="24" min="1" max="168"></label>
+          <label>每 24 小时预算（MiB）<input id="monitor-budget" required type="number" value="160" min="1" max="1024"></label>
+          <label><input id="monitor-light" type="checkbox"> 仅轻量探测</label>
+          <button id="monitor-start" type="button" class="primary">启动长期监控</button>
+        </div>
+        <p>预算按任务预留，协议开销及重传另计。日报与采样仅保存在本机。</p>
+      </div>
+
+        </section>
+      </div>
+    </div>
+
+      <section class="card monitor-panel" id="sources-result" hidden><div class="section-heading"><h2>多源对照结果</h2><span class="section-note">单连接 · 有效速率中位数</span></div><div id="source-bars"></div>
+        <div class="table-scroll"><table aria-label="各源单连接短测"><thead><tr>
+          <th>轮次</th><th>测速源</th><th>有效 Mbps</th><th>正文 Mbps</th><th>首字节 ms</th><th>空闲 / 负载峰值 ms</th><th>结束原因</th>
+        </tr></thead><tbody id="sources-body"></tbody></table></div>
+        <p id="sources-summary"></p>
+        <p>有效速率含建连时间。正文速率从收到响应头后开始计时。短测受目标和路径波动影响，不能直接推算持续带宽。报告保存在本机 net-tool-reports/multisource 目录。</p>
+      </section>
+    <section id="progress-section" class="progress-section" aria-labelledby="progress-state" hidden><div class="progress-heading"><strong id="progress-state" role="status" aria-live="polite">准备中</strong><span id="progress-count"></span></div><progress id="progress" max="1" value="0" aria-label="测试进度"></progress><p id="progress-meta"></p></section>
+    <section id="results" aria-labelledby="results-heading" hidden>
+      <div class="section-heading results-heading"><h2 id="results-heading">本次观察</h2><div class="exports"><button id="export-json" type="button" disabled>↓ JSON</button><button id="export-csv" type="button" disabled>↓ CSV</button></div></div>
+      <section id="assessment" class="assessment assessment-unknown" aria-labelledby="assessment-label">
+        <div class="assessment-heading"><div><p class="eyebrow">本次结果概览</p><h3 id="assessment-label" role="status">等待观察结果</h3></div><span id="assessment-confidence" class="confidence">观察有限</span></div>
+        <p id="assessment-evidence" class="field-note"></p><div id="assessment-dimensions" class="assessment-dimensions"></div>
+        <details><summary>评价依据与适用范围</summary><ul id="assessment-cautions"></ul><p class="field-note">响应等级按成功请求 P95：≤ 0.8 秒较流畅、≤ 1.5 秒一般、≤ 3 秒偏慢，其余明显偏慢。下载按 5 / 15 / 50 Mbps、上传按 1 / 3 / 10 Mbps 分级。这些是工具的经验阈值，不保证特定应用体验。</p></details>
+      </section>
+      <div class="path-status"><span id="path-light" class="status-dot"></span><div><strong id="path-state">等待出口校验</strong><p id="path-info"></p></div><span id="result-node"></span></div>
+      <div class="stats"><div><span>请求成功率</span><strong id="success-rate">—</strong></div><div><span>最长连续失败 <small>轮</small></span><strong id="max-failures">—</strong></div><div><span>故障次数</span><strong id="outage-count">—</strong></div><div><span>最长故障时间</span><strong id="longest-outage">—</strong></div><div><span>P95 耗时 <small>ms</small></span><strong id="p95">—</strong></div><div><span>P99 耗时 <small>ms</small></span><strong id="p99">—</strong></div></div>
+      <p id="sample-description" class="field-note"></p>
+      <p class="metric-note">请求成功率不等于时间可用率。整轮所有地址均失败才计整体失败轮；部分故障结合分站结果和评价看。耗时分位只含成功请求，超时仍计失败。页面和导出的报告使用相同的请求耗时口径。观测结果无法单独归因于节点。</p>
+      <div id="runtime-event-section" class="report-section" hidden><h3>测试异常记录</h3><ul id="runtime-events"></ul></div>
+      <div class="report-section coverage-section"><h3>本次覆盖范围</h3><div id="coverage-list" class="coverage-list"></div><p id="coverage-note" class="field-note"></p></div>
+      <div class="report-section content-check-section"><h3>响应内容校验</h3><div class="table-scroll"><table><thead><tr><th>测试地址</th><th>状态</th><th class="numeric">通过</th><th class="numeric">失败</th><th class="numeric">未验证</th></tr></thead><tbody id="content-check-body"></tbody></table></div><p id="no-content-checks" class="empty">未配置响应内容校验。</p></div>
+      <div class="report-section diagnostics-section"><h3>专项诊断</h3><div id="diagnostics-list" class="diagnostics-list"></div><p id="no-diagnostics" class="empty">尚无专项诊断记录。</p></div>
+      <details class="report-section"><summary>连接阶段耗时（成功请求平均值）</summary><p class="field-note">仅统计成功请求；目标域名解析由 Mihomo 执行，客户端只能报告代理隧道、TLS、响应头和响应体阶段。</p><div class="table-scroll"><table><thead><tr><th>测试地址</th><th class="numeric">代理隧道 ms</th><th class="numeric">TLS ms</th><th class="numeric">响应头 ms</th><th class="numeric">响应体 ms</th></tr></thead><tbody id="timing-body"></tbody></table></div><p id="no-timings" class="empty">当前报告没有成功请求的分阶段耗时。</p></details>
+      <div id="outage-section" class="report-section"><div class="detail-heading"><h3>故障与恢复</h3><span id="outage-description"></span></div><div class="table-scroll"><table><thead><tr><th>首次失败</th><th>恢复时间</th><th class="numeric">持续时间</th><th>状态</th></tr></thead><tbody id="outage-body"></tbody></table></div><p id="no-outages" class="empty">尚无完整失败轮。</p></div>
+      <div class="report-section"><h3>按地址汇总</h3><div class="table-scroll"><table><thead><tr><th>测试地址</th><th class="numeric">成功 / 总数</th><th class="numeric">成功率</th><th class="numeric">最长连败 / 次</th><th class="numeric">最长故障</th><th class="numeric">平均 ms</th><th class="numeric">P95 ms</th><th class="numeric">P99 ms</th></tr></thead><tbody id="summary-body"></tbody></table></div><p id="no-summary" class="empty">尚无探测结果。</p></div>
+      <details class="report-section"><summary>出口检查记录</summary><div class="table-scroll"><table><thead><tr><th>检查时间</th><th>出口 IP</th><th>结果</th><th>说明</th></tr></thead><tbody id="path-body"></tbody></table></div><p id="no-path-checks" class="empty">尚未完成出口检查。</p></details>
+      <div class="report-section"><div class="detail-heading"><h3>请求明细</h3><span>仅记录经过测试代理的请求</span></div><div class="table-scroll"><table><thead><tr><th>时间</th><th>测试地址</th><th>结果</th><th class="numeric">HTTP</th><th class="numeric">耗时 ms</th><th>失败分类</th><th class="numeric">代理 ms</th><th class="numeric">TLS ms</th><th class="numeric">响应头 ms</th><th class="numeric">响应体 ms</th><th>错误信息</th></tr></thead><tbody id="detail-body"></tbody></table></div><p id="empty-results" class="empty">尚无探测结果。</p><div class="pagination"><span id="page-description"></span><div><button id="previous-page" type="button" aria-label="上一页">←</button><button id="next-page" type="button" aria-label="下一页">→</button></div></div></div>
+    </section>
+
+    <footer><span>Net Tool · 0.3.0</span><span>本地诊断工具　/　Clash &amp; Mihomo</span></footer>
+  </main>
+</body>
+</html>

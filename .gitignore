@@ -20,3 +20,10 @@ venv/
 /video-tool/.task-index.json
 
 # Tool-specific caches, media and binaries are excluded by each tool's .gitignore.
+
+# Net Tools keeps its reports and backups beside the project.
+/net-tools-reports/
+/net-tools-backups/
+
+/net-tool-reports/
+/net-tool-backups/

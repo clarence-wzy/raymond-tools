@@ -7,6 +7,7 @@
 | 工具 | 功能 | 运行依赖 | 文档 |
 | --- | --- | --- | --- |
 | `video-tool` | 视频直链批量下载，支持任务队列、HLS 分片缓存和失败续传 | Python 3.10+、FFmpeg / ffprobe | [使用说明](video-tool/README.md) |
+| `net-tool` | Clash / Mihomo 节点稳定性测试、多源测速与长期监控 | Python 3.10+、PyYAML、Mihomo | [使用说明](net-tool/README.md) |
 
 安装步骤、使用方法和支持范围见各工具的使用说明。
 
