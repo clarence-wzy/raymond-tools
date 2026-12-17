@@ -2,28 +2,24 @@
 .DS_Store
 Thumbs.db
 
-# Python generated files and environments
+# Python caches and virtual environments
 __pycache__/
 *.py[cod]
+.pytest_cache/
 .venv/
 venv/
 
-# Local secrets and diagnostics
-.env
-.env.*
+# Local settings, logs and backup copies
+.claude/
+.env*
+*.env
 !.env.example
 *.log
-.claude/
+*.bak
+*.backup
 
-# Existing video-tool state stays on this machine
-/video-tool/config.json
-/video-tool/.task-index.json
-
-# Tool-specific caches, media and binaries are excluded by each tool's .gitignore.
-
-# Net Tools keeps its reports and backups beside the project.
-/net-tools-reports/
-/net-tools-backups/
-
-/net-tool-reports/
-/net-tool-backups/
+# Private keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx

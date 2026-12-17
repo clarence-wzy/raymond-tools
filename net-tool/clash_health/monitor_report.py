@@ -14,7 +14,7 @@ import uuid
 
 from .core import _percentile
 
-ROOT = Path(__file__).resolve().parents[2] / "net-tool-reports" / "monitor"
+ROOT = Path(__file__).resolve().parents[1] / "net-tool-reports" / "monitor"
 TZ = timezone(timedelta(hours=8))
 CSS = Path(__file__).with_name("web") / "monitor.css"
 

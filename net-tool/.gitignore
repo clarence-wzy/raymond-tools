@@ -1,47 +1,31 @@
-# Environments, local cores, settings and private node exports
-.venv/
-venv/
+# Local cores, settings and private node exports
 bin/
 local/
-.env*
 *.yaml
 *.yml
-!.github/workflows/*.yml
 !node.example.yaml
-*.pem
-*.key
-*.p12
 *.crt
 *.conf
 *.plist
-*.log
-*.json
-*.csv
-*.part
+*.private
 *.private.*
-*.bak
-*.zip
-*.tar.gz
-reports/
+
+# Reports, backups and diagnostic data
 net-tool-reports/
 net-tool-backups/
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.DS_Store
-Thumbs.db
-
+*.json
+*.csv
 *.txt
 !requirements.txt
-*.env
 *.db
 *.sqlite*
 *.har
 *.pcap*
-*.private
-*.log
+
+# Temporary files and archives
+*.part
 *.tmp
-*.backup
+*.zip
 *.tar
 *.gz
 *.7z

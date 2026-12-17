@@ -9,6 +9,13 @@ from unittest.mock import MagicMock, patch
 from clash_health import multisource as m
 
 
+class ReportLocationTests(unittest.TestCase):
+    def test_reports_stay_inside_net_tool(self):
+        root = Path(__file__).resolve().parents[1] / "net-tool-reports"
+        self.assertEqual(m.reports.ROOT, root / "monitor")
+        self.assertEqual(m.ROOT, root / "multisource")
+
+
 class ComparisonTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

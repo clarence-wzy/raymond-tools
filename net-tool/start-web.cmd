@@ -10,6 +10,6 @@ if exist ".venv\Scripts\python.exe" (
         py -3 app.py %*
     )
 )
-set net_tools_status=%errorlevel%
-if not "%net_tools_status%"=="0" pause
-exit /b %net_tools_status%
+set net_tool_status=%errorlevel%
+if not "%net_tool_status%"=="0" pause
+exit /b %net_tool_status%
